@@ -65,6 +65,21 @@ def test_context_runs_for_every_indicator(con):
     assert any("Financial depth, not inclusion" in m.value for m in app.markdown)
 
 
+def test_switching_to_spanish_keeps_the_selection(con):
+    app = AppTest.from_file(str(DASHBOARD), default_timeout=30).run()
+    app.radio(key="overview_group").set_value("FX.OWN.TOTL.FE.ZS").run()
+    app.segmented_control(key="lang").set_value("es").run()
+    assert not app.exception
+    assert app.title[0].value == "Monitor de inclusión financiera"
+    # Radios remember the label shown, so the browser must receive the Spanish one.
+    # (Not radio.index: AppTest formats options outside the app, where the language is unknown.)
+    radio = app.radio(key="overview_group")
+    assert radio.value == "FX.OWN.TOTL.FE.ZS"
+    assert radio.proto.raw_value == "Mujeres"
+    table = next(df.value for df in app.dataframe if "verdict" in df.value.columns)
+    assert dict(zip(table["country"], table["verdict"]))["Peru"] == "● Sin cambio significativo"
+
+
 def test_dashboard_runs_for_every_group(con):
     app = AppTest.from_file(str(DASHBOARD), default_timeout=30).run()
     assert not app.exception
