@@ -1,3 +1,9 @@
 # Streamlit reads this file at startup. The primary color matches the data series in the charts.
-[theme]
+# Set per mode, not in [theme]: a [theme] value forces one light theme for everyone, while
+# st.context.theme.type (which colors the chart labels) still follows the browser, so dark-mode
+# browsers got white labels on a white background.
+[theme.light]
+primaryColor = "#2a78d6"
+
+[theme.dark]
 primaryColor = "#2a78d6"
