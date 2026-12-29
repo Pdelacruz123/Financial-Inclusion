@@ -17,12 +17,13 @@ import duckdb
 import pandas as pd
 import requests
 import streamlit as st
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCAL_DB = ROOT / "data" / "monitor.duckdb"
-RELEASE_DB_URL = (
-    "https://github.com/Pdelacruz123/Financial-Inclusion/releases/latest/download/monitor.duckdb"
-)
+CONFIG_PATH = ROOT / "config.yaml"
+REPO_URL = "https://github.com/Pdelacruz123/Financial-Inclusion"
+RELEASE_DB_URL = f"{REPO_URL}/releases/latest/download/monitor.duckdb"
 
 FINDEX_GROUPS = {
     "FX.OWN.TOTL.ZS": "All adults",
@@ -622,9 +623,24 @@ def context():
     )
 
 
+def subtitle():
+    """Region, country count and latest Findex edition, read from the data instead of hardcoded."""
+    region = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")).get("region_name")
+    countries = query("SELECT count(*) AS n FROM countries")["n"].iloc[0]
+    edition = query("SELECT max(edition) AS e FROM v_findex_change")["e"].iloc[0]
+    parts = [region] if region else []
+    parts += [
+        f"{countries} countries",
+        f"latest Global Findex edition: {edition}",
+        f"[How the data is checked]({REPO_URL}#validation)",
+    ]
+    return " · ".join(parts)
+
+
 def main():
     st.set_page_config(page_title="Financial inclusion monitor", layout="wide")
-    st.title("Financial inclusion monitor: Latin America")
+    st.title("Financial inclusion monitor")
+    st.caption(subtitle())
 
     overview_tab, evolution_tab, gaps_tab, infrastructure_tab, context_tab = st.tabs(
         ["Overview", "Evolution", "Gaps", "Infrastructure", "Context"]
