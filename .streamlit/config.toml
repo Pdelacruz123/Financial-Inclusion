@@ -1,0 +1,3 @@
+# Streamlit reads this file at startup. The primary color matches the data series in the charts.
+[theme]
+primaryColor = "#2a78d6"
