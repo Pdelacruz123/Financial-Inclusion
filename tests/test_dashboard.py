@@ -53,6 +53,11 @@ def test_infrastructure_pairs(con):
     # Venezuela's latest ATM figure is from 2015, too old to pair with a 2024 survey.
     assert "Venezuela, RB" not in set(pairs["name"])
     assert (pairs["survey_year"] - pairs["supply_year"]).between(0, 2).all()
+    # The headline follows the correlation: ATMs 0.62, branches -0.21 (17 countries, 2024).
+    texts = [m.value for m in app.markdown]
+    assert any("tend to have more adults with an account" in t for t in texts)
+    app.radio(key="infrastructure_supply").set_value("FB.CBK.BRCH.P5").run()
+    assert any("No clear relation with account ownership" in m.value for m in app.markdown)
 
 
 def test_context_runs_for_every_indicator(con):
