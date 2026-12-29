@@ -1,5 +1,9 @@
 # Countries (ISO3 codes) and World Bank indicator codes to load.
 # Default: the 20 Latin American countries. Aggregates (WLD, LCN, ...) are not allowed.
+
+# Shown in the dashboard subtitle; optional. Change it together with the countries.
+region_name: "Latin America"
+
 countries:
   - ARG  # Argentina
   - BOL  # Bolivia
