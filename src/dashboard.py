@@ -144,10 +144,20 @@ def margin_text(margins):
 
 
 def bar_label(row):
+    """Value and margin; the edition only for outdated bars, so labels stay short on phones."""
     text = f"{row['value']:.1f}"
     if pd.notna(row["margin"]):
         text += f" ±{row['margin']:.1f}"
-    return f"{text}  ({row['edition']})"
+    return text if row.get("is_current", True) else f"{text}  ({row['edition']})"
+
+
+def finding(label, value, headline, detail):
+    """Main result of a view: a big number, a plain-language headline and the detail below it."""
+    # wrap=False: a long detail would otherwise drop below the number instead of beside it.
+    with st.container(border=True, horizontal=True, vertical_alignment="center", gap="medium", wrap=False):
+        # label is hidden but still read by screen readers.
+        st.metric(label, value, label_visibility="collapsed", width="content")
+        st.markdown(f"**{headline}**  \n{detail}")
 
 
 def overview_chart(latest, median, median_label):
@@ -256,15 +266,14 @@ def overview():
     latest["margin_text"] = margin_text(latest["margin"])
 
     st.altair_chart(overview_chart(latest, median, median_label), width="stretch")
-    legend = tr("Dashed line: {median}. Grey bars: latest data is from an edition older than {edition}.").format(
+    legend = tr("Dashed line: {median}. Grey bars: latest data is from an edition older than {edition}, shown in brackets.").format(
         median=median_label[0].lower() + median_label[1:], edition=newest
     )
     if latest["margin"].notna().any():
         legend += " " + tr("Thin lines: margin of error (95%).")
     st.markdown(legend)
 
-    with st.expander(tr("Data notes"), expanded=True):
-        st.markdown("\n".join(f"- {note}" for note in data_notes(latest, indicator)))
+    notes_expander(tr("Data notes ({n})"), data_notes(latest, indicator))
 
     with st.expander(tr("Table")):
         st.dataframe(
@@ -293,20 +302,20 @@ def verdict(change, significant):
     return tr("▲ Increase") if change > 0 else tr("▼ Decrease")
 
 
-def change_sentence(row):
-    if pd.isna(row["change"]):
-        return tr("{edition} is the first edition with data.").format(edition=int(row["edition"]))
-    text = tr("{previous} → {edition}: {change} points.").format(
-        previous=int(row["previous_edition"]), edition=int(row["edition"]), change=f"{row['change']:+.1f}"
-    ) + " "
+def change_detail(row):
+    """Why a change between editions is, or is not, significant."""
     if pd.isna(row["significant"]):
-        return text + tr(
-            "A margin of error is not available for both editions, so this change cannot be assessed."
-        )
+        return tr("A margin of error is not available for both editions, so this change cannot be assessed.")
     margin = f"{row['change_margin']:.1f}"
     if row["significant"]:
-        return text + tr("Significant: larger than the margin of the change (±{margin}).").format(margin=margin)
-    return text + tr("Not significant: smaller than the margin of the change (±{margin}).").format(margin=margin)
+        return tr("Significant: larger than the margin of the change (±{margin}).").format(margin=margin)
+    return tr("Not significant: smaller than the margin of the change (±{margin}).").format(margin=margin)
+
+
+def notes_expander(title, notes):
+    """Notes stay closed so the chart comes first; the count in the title shows they exist."""
+    with st.expander(title.format(n=len(notes))):
+        st.markdown("\n".join(f"- {note}" for note in notes))
 
 
 def evolution_chart(series):
@@ -378,8 +387,26 @@ def evolution():
     series["label"] = series.apply(bar_label, axis=1)
     series["margin_text"] = margin_text(series["margin"])
 
+    # The answer first: did the latest edition change significantly?
+    last = series.iloc[-1]
+    if pd.isna(last["change"]):
+        st.markdown(
+            f"**{names[country]}**: "
+            + tr("{edition} is the first edition with data.").format(edition=int(last["edition"]))
+        )
+    else:
+        finding(
+            tr("Change from the previous edition"),
+            tr("{change} pts").format(change=f"{last['change']:+.1f}"),  # short: it shares a phone row
+            tr("{verdict}: {country}, {previous} → {edition}").format(
+                verdict=verdict(last["change"], last["significant"]),
+                country=names[country],
+                previous=int(last["previous_edition"]),
+                edition=int(last["edition"]),
+            ),
+            change_detail(last),
+        )
     st.altair_chart(evolution_chart(series), width="stretch")
-    st.markdown(f"**{names[country]}**: {change_sentence(series.iloc[-1])}")
     st.caption(tr(
         "Lines only connect survey editions; values between editions were not measured. "
         "Grey vertical lines: margin of error (95%), available for the 2021 and 2024 editions only."
@@ -425,7 +452,7 @@ def evolution():
         notes.append(tr(
             "The margin of error for this group is not published, so its changes cannot be assessed."
         ))
-    st.markdown("\n".join(f"- {note}" for note in notes))
+    notes_expander(tr("Notes ({n})"), notes)
 
 
 def gaps_chart(table, group_label):
@@ -509,7 +536,7 @@ def gaps():
             tr("**{name}**: latest edition is {edition}; left out of the median.")
             .format(name=row.name, edition=row.edition)
         )
-    st.markdown("\n".join(f"- {note}" for note in notes))
+    notes_expander(tr("Notes ({n})"), notes)
     with st.expander(tr("Table")):
         st.dataframe(
             table.sort_values("gap", ascending=False),
@@ -527,6 +554,15 @@ def gaps():
 def rank_correlation(x, y):
     """Spearman correlation: Pearson on the ranks (avoids adding scipy for one number)."""
     return x.rank().corr(y.rank())
+
+
+def relation_headline(rho):
+    """Plain reading of a rank correlation. Below 0.5 in absolute value it may be chance (n < 20)."""
+    if rho >= 0.5:
+        return tr("Countries with higher values tend to have more adults with an account.")
+    if rho <= -0.5:
+        return tr("Countries with higher values tend to have fewer adults with an account.")
+    return tr("No clear relation with account ownership.")
 
 
 def label_side(pairs):
@@ -599,14 +635,21 @@ def relation_view(indicators, key, cause_note):
     paired = table["supply"].notna() & (table["survey_year"] - table["supply_year"] <= MAX_YEARS_APART)
     pairs = table[paired]
 
-    st.altair_chart(relation_chart(pairs, supply_label, supply in LOG_SCALE), width="stretch")
     rho = rank_correlation(pairs["supply"], pairs["account"])
-    st.markdown(tr(
-        "**Rank correlation: {rho}** across {n} countries. "
-        "It goes from -1 to 1: 1 means a higher value always comes with more accounts, "
-        "0 means no relation. With fewer than 20 countries, values between about -0.5 and 0.5 "
-        "can easily appear by chance."
-    ).format(rho=f"{rho:.2f}", n=len(pairs)))
+    finding(
+        tr("Rank correlation"),
+        f"{rho:.2f}",
+        relation_headline(rho),
+        tr(
+            "Rank correlation across {n} countries: 1 means a higher value always comes with more "
+            "accounts, 0 means no relation. With fewer than 20 countries, values between about -0.5 "
+            "and 0.5 can easily appear by chance. Correlation is not cause."
+        ).format(n=len(pairs)),
+    )
+    st.altair_chart(relation_chart(pairs, supply_label, supply in LOG_SCALE), width="stretch")
+    # Kept outside the notes: these warnings change how the chart must be read.
+    if supply in INDICATOR_NOTES:
+        st.markdown("⚠ " + tr(INDICATOR_NOTES[supply]))
     notes = [
         cause_note,
         tr(
@@ -622,8 +665,6 @@ def relation_view(indicators, key, cause_note):
                 tr("**{name}**: left out, latest data is from {year}.")
                 .format(name=row.name, year=int(row.supply_year))
             )
-    if supply in INDICATOR_NOTES:
-        notes.append(tr(INDICATOR_NOTES[supply]))
     missing = query(
         """
         SELECT c.name FROM v_data_gaps AS g JOIN countries AS c USING (country_iso3)
@@ -636,7 +677,7 @@ def relation_view(indicators, key, cause_note):
             tr("Not shown, without the latest Findex edition: {countries}.")
             .format(countries=", ".join(missing))
         )
-    st.markdown("\n".join(f"- {note}" for note in notes))
+    notes_expander(tr("Notes ({n})"), notes)
     with st.expander(tr("Table")):
         st.dataframe(
             pairs.sort_values("supply", ascending=False),
@@ -720,7 +761,13 @@ def main():
     st.caption(subtitle())
 
     overview_tab, evolution_tab, gaps_tab, infrastructure_tab, context_tab = st.tabs(
-        [tr("Overview"), tr("Evolution"), tr("Gaps"), tr("Infrastructure"), tr("Context")]
+        [
+            f":material/bar_chart: {tr('Overview')}",
+            f":material/trending_up: {tr('Evolution')}",
+            f":material/compare_arrows: {tr('Gaps')}",
+            f":material/account_balance: {tr('Infrastructure')}",
+            f":material/public: {tr('Context')}",
+        ]
     )
     with overview_tab:
         overview()
@@ -775,9 +822,10 @@ SPANISH = {
     "Account ownership: latest available data": "Titularidad de cuentas: último dato disponible",
     "Share of adults (15+) with an account at a financial institution or a mobile-money provider.": "Porcentaje de adultos (15+ años) con una cuenta en una institución financiera o en un proveedor de dinero móvil.",
     "Median of {n} countries with {edition} data, unweighted: {median}": "Mediana de {n} países con datos de {edition}, sin ponderar: {median}",
-    "Dashed line: {median}. Grey bars: latest data is from an edition older than {edition}.": "Línea punteada: {median}. Barras grises: el último dato es de una edición anterior a {edition}.",
+    "Dashed line: {median}. Grey bars: latest data is from an edition older than {edition}, shown in brackets.": "Línea punteada: {median}. Barras grises: el último dato es de una edición anterior a {edition}, indicada entre paréntesis.",
     "Thin lines: margin of error (95%).": "Líneas finas: margen de error (95%).",
-    "Data notes": "Notas sobre los datos",
+    "Data notes ({n})": "Notas sobre los datos ({n})",
+    "Notes ({n})": "Notas ({n})",
     "**{name}**: no data in Global Findex.": "**{name}**: sin datos en Global Findex.",
     "**{name}**: latest edition is {edition}; it is shown but left out of the median.": "**{name}**: la última edición es {edition}; se muestra, pero no entra en la mediana.",
     "**{name}**: {edition} edition, surveyed in {year}.": "**{name}**: edición {edition}, encuestado en {year}.",
@@ -794,7 +842,9 @@ SPANISH = {
     "▲ Increase": "▲ Aumento",
     "▼ Decrease": "▼ Disminución",
     "{edition} is the first edition with data.": "{edition} es la primera edición con datos.",
-    "{previous} → {edition}: {change} points.": "{previous} → {edition}: {change} puntos.",
+    "Change from the previous edition": "Cambio desde la edición anterior",
+    "{change} pts": "{change} pts",
+    "{verdict}: {country}, {previous} → {edition}": "{verdict}: {country}, {previous} → {edition}",
     "A margin of error is not available for both editions, so this change cannot be assessed.": "No hay margen de error para ambas ediciones, así que este cambio no se puede evaluar.",
     "Significant: larger than the margin of the change (±{margin}).": "Significativo: mayor que el margen del cambio (±{margin}).",
     "Not significant: smaller than the margin of the change (±{margin}).": "No significativo: menor que el margen del cambio (±{margin}).",
@@ -833,7 +883,11 @@ SPANISH = {
     "% of adults with an account": "% de adultos con cuenta",
     "Data year": "Año del dato",
     "Account, %": "Cuenta, %",
-    "**Rank correlation: {rho}** across {n} countries. It goes from -1 to 1: 1 means a higher value always comes with more accounts, 0 means no relation. With fewer than 20 countries, values between about -0.5 and 0.5 can easily appear by chance.": "**Correlación de rangos: {rho}** en {n} países. Va de -1 a 1: 1 significa que un valor más alto siempre viene con más cuentas; 0, que no hay relación. Con menos de 20 países, valores entre -0.5 y 0.5 aproximadamente pueden aparecer fácilmente por azar.",
+    "Rank correlation": "Correlación de rangos",
+    "Rank correlation across {n} countries: 1 means a higher value always comes with more accounts, 0 means no relation. With fewer than 20 countries, values between about -0.5 and 0.5 can easily appear by chance. Correlation is not cause.": "Correlación de rangos en {n} países: 1 significa que un valor más alto siempre viene con más cuentas; 0, que no hay relación. Con menos de 20 países, valores entre -0.5 y 0.5 aproximadamente pueden aparecer fácilmente por azar. Correlación no es causa.",
+    "Countries with higher values tend to have more adults with an account.": "Los países con valores más altos tienden a tener más adultos con cuenta.",
+    "Countries with higher values tend to have fewer adults with an account.": "Los países con valores más altos tienden a tener menos adultos con cuenta.",
+    "No clear relation with account ownership.": "Sin relación clara con la titularidad de cuentas.",
     "Each survey is paired with the latest figure from the same year or up to {years} years before.": "Cada encuesta se empareja con el dato más reciente del mismo año o de hasta {years} años antes.",
     "**{name}**: left out, no data.": "**{name}**: excluido, sin datos.",
     "**{name}**: left out, latest data is from {year}.": "**{name}**: excluido, el último dato es de {year}.",
