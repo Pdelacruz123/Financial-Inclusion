@@ -3,6 +3,9 @@
 Uses data/monitor.duckdb if it exists (run src/load_indicator.py first);
 otherwise it downloads the latest weekly release from GitHub.
 
+Texts are written in English and wrapped in tr(); their Spanish versions live in
+src/translations_es.yaml (tests/test_translations.py checks that none is missing).
+
 Usage:  streamlit run src/dashboard.py
 """
 
@@ -22,8 +25,13 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 LOCAL_DB = ROOT / "data" / "monitor.duckdb"
 CONFIG_PATH = ROOT / "config.yaml"
+TRANSLATIONS_PATH = Path(__file__).resolve().parent / "translations_es.yaml"
 REPO_URL = "https://github.com/Pdelacruz123/Financial-Inclusion"
 RELEASE_DB_URL = f"{REPO_URL}/releases/latest/download/monitor.duckdb"
+
+LANGUAGES = {"en": "English", "es": "Español"}
+# English texts are the keys, so English needs no file.
+TRANSLATIONS = {"es": yaml.safe_load(TRANSLATIONS_PATH.read_text(encoding="utf-8"))}
 
 FINDEX_GROUPS = {
     "FX.OWN.TOTL.ZS": "All adults",
@@ -37,13 +45,12 @@ GROUP_COLOR = "#eb6834"  # second slot of the validated categorical palette
 MUTED_COLOR = "#8a8984"
 TEXT_COLOR = {"light": "#0b0b0b", "dark": "#f0efec"}
 
-ATTRIBUTION = (
-    "Data (CC BY 4.0): The World Bank: World Development Indicators: Global Findex Database; "
+# Dataset names stay as the World Bank publishes them (CC BY 4.0 attribution), in every language.
+ATTRIBUTION_SOURCES = (
+    "The World Bank: World Development Indicators: Global Findex Database; "
     "IMF Financial Access Survey; ITU World Telecommunication/ICT Indicators Database; "
     "IMF International Financial Statistics and World Bank/OECD estimates; "
-    "World Bank and OECD national accounts data. "
-    "Margins of error from the Global Findex survey methodology, Table A.1. "
-    "This project is not affiliated with or endorsed by the World Bank."
+    "World Bank and OECD national accounts data."
 )
 
 SUPPLY_INDICATORS = {
@@ -85,6 +92,25 @@ INDICATOR_NOTES = {
 }
 
 
+def tr(text):
+    """The text in the language chosen in the header; English when it has no translation."""
+    return TRANSLATIONS.get(st.session_state.get("lang", "en"), {}).get(text, text)
+
+
+# Radios whose options are shown through tr().
+TRANSLATED_RADIOS = ("overview_group", "evolution_group", "gaps_group", "infrastructure_supply", "context_indicator")
+
+
+def keep_selections():
+    """A radio remembers its option by the label shown, which the new language no longer has.
+
+    Setting each value again (an indicator code) makes Streamlit store it with the new label.
+    """
+    for key in TRANSLATED_RADIOS:
+        if key in st.session_state:
+            st.session_state[key] = st.session_state[key]
+
+
 def download_database(directory):
     """Download the latest release; if GitHub fails, reuse the newest earlier download."""
     # A new file per download: an open connection may still be reading the previous one.
@@ -115,7 +141,7 @@ def query(sql, params=None):
 
 def margin_text(margins):
     """Readable margin for tooltips: Altair would print an empty value as "null"."""
-    return margins.map(lambda m: "not available" if pd.isna(m) else f"±{m:.1f}")
+    return margins.map(lambda m: tr("not available") if pd.isna(m) else f"±{m:.1f}")
 
 
 def bar_label(row):
@@ -128,17 +154,17 @@ def bar_label(row):
 def overview_chart(latest, median, median_label):
     # Domain goes past 100 only to leave room for the labels; ticks stop at 100.
     x_scale = alt.Scale(domain=[0, 125])
-    x_axis = alt.Axis(values=list(range(0, 101, 20)), title="% of adults 15+")
+    x_axis = alt.Axis(values=list(range(0, 101, 20)), title=tr("% of adults 15+"))
     # Altair text marks do not follow the Streamlit theme, so pick the color ourselves.
     text_color = TEXT_COLOR.get(st.context.theme.type, TEXT_COLOR["light"])
     base = alt.Chart(latest).encode(
         y=alt.Y("name:N", sort="-x", title=None, axis=alt.Axis(labelLimit=250)),
         tooltip=[
-            alt.Tooltip("name:N", title="Country"),
-            alt.Tooltip("value:Q", title="% of adults", format=".1f"),
-            alt.Tooltip("margin_text:N", title="Margin of error (95%)"),
-            alt.Tooltip("edition:Q", title="Findex edition"),
-            alt.Tooltip("survey_year:Q", title="Surveyed in"),
+            alt.Tooltip("name:N", title=tr("Country")),
+            alt.Tooltip("value:Q", title=tr("% of adults"), format=".1f"),
+            alt.Tooltip("margin_text:N", title=tr("Margin of error (95%)")),
+            alt.Tooltip("edition:Q", title=tr("Findex edition")),
+            alt.Tooltip("survey_year:Q", title=tr("Surveyed in")),
         ],
     )
     bars = base.mark_bar(cornerRadiusEnd=4, height=16).encode(
@@ -153,7 +179,7 @@ def overview_chart(latest, median, median_label):
     median_rule = (
         alt.Chart(pd.DataFrame({"median": [median], "text": [median_label]}))
         .mark_rule(color=MUTED_COLOR, strokeDash=[4, 4], strokeWidth=1.5)
-        .encode(x="median:Q", tooltip=alt.Tooltip("text:N", title="Median"))
+        .encode(x="median:Q", tooltip=alt.Tooltip("text:N", title=tr("Median")))
     )
     return (bars + margins + labels + median_rule).properties(height=26 * len(latest))
 
@@ -171,35 +197,40 @@ def data_notes(latest, indicator):
     )
     for row in gaps.itertuples():
         if row.gap == "no data":
-            notes.append(f"**{row.name}**: no data in Global Findex.")
+            notes.append(tr("**{name}**: no data in Global Findex.").format(name=row.name))
         else:
             notes.append(
-                f"**{row.name}**: latest edition is {row.latest_period}; "
-                "it is shown but left out of the median."
+                tr("**{name}**: latest edition is {edition}; it is shown but left out of the median.")
+                .format(name=row.name, edition=row.latest_period)
             )
     for row in latest[latest["survey_year"] != latest["edition"]].itertuples():
-        notes.append(f"**{row.name}**: {row.edition} edition, surveyed in {row.survey_year}.")
-    if indicator == TOTAL:
         notes.append(
-            "Margins of error (95%) are only available for the 2021 and 2024 editions."
+            tr("**{name}**: {edition} edition, surveyed in {year}.")
+            .format(name=row.name, edition=row.edition, year=row.survey_year)
         )
+    if indicator == TOTAL:
+        notes.append(tr("Margins of error (95%) are only available for the 2021 and 2024 editions."))
     else:
-        notes.append(
+        notes.append(tr(
             "The margin of error for this group is not published. It is larger than the "
             "margin for all adults, because fewer people in the survey belong to this group."
-        )
-    notes.append("Findex is a survey run every three years; years in between are not interpolated.")
+        ))
+    notes.append(tr("Findex is a survey run every three years; years in between are not interpolated."))
     return notes
 
 
 def overview():
-    st.subheader("Account ownership: latest available data")
-    st.caption(
+    st.subheader(tr("Account ownership: latest available data"))
+    st.caption(tr(
         "Share of adults (15+) with an account at a financial institution or a "
         "mobile-money provider."
-    )
+    ))
     indicator = st.radio(
-        "Group", list(FINDEX_GROUPS), format_func=FINDEX_GROUPS.get, horizontal=True
+        tr("Group"),
+        list(FINDEX_GROUPS),
+        format_func=lambda code: tr(FINDEX_GROUPS[code]),
+        horizontal=True,
+        key="overview_group",
     )
 
     latest = query(
@@ -214,7 +245,9 @@ def overview():
     newest = latest["edition"].max()
     current = latest[latest["edition"] == newest]
     median = current["value"].median()
-    median_label = f"Median of {len(current)} countries with {newest} data, unweighted: {median:.1f}"
+    median_label = tr("Median of {n} countries with {edition} data, unweighted: {median}").format(
+        n=len(current), edition=newest, median=f"{median:.1f}"
+    )
 
     latest["is_current"] = latest["edition"] == newest
     latest["low"] = latest["value"] - latest["margin"]
@@ -224,65 +257,76 @@ def overview():
     latest["margin_text"] = margin_text(latest["margin"])
 
     st.altair_chart(overview_chart(latest, median, median_label), width="stretch")
-    legend = (
-        f"Dashed line: {median_label[0].lower() + median_label[1:]}. "
-        f"Grey bars: latest data is from an edition older than {newest}."
+    legend = tr("Dashed line: {median}. Grey bars: latest data is from an edition older than {edition}.").format(
+        median=median_label[0].lower() + median_label[1:], edition=newest
     )
     if latest["margin"].notna().any():
-        legend += " Thin lines: margin of error (95%)."
+        legend += " " + tr("Thin lines: margin of error (95%).")
     st.markdown(legend)
 
-    with st.expander("Data notes", expanded=True):
+    with st.expander(tr("Data notes"), expanded=True):
         st.markdown("\n".join(f"- {note}" for note in data_notes(latest, indicator)))
 
-    with st.expander("Table"):
+    with st.expander(tr("Table")):
         st.dataframe(
             latest[["name", "value", "margin", "edition", "survey_year"]].sort_values(
                 "value", ascending=False
             ),
             hide_index=True,
+            column_config={
+                "name": tr("Country"),
+                "value": st.column_config.NumberColumn(tr("% of adults"), format="%.1f"),
+                "margin": st.column_config.NumberColumn(tr("Margin of error (95%)"), format="%.1f"),
+                "edition": st.column_config.NumberColumn(tr("Findex edition"), format="%d"),
+                "survey_year": st.column_config.NumberColumn(tr("Surveyed in"), format="%d"),
+            },
         )
 
 
 def verdict(change, significant):
     """Plain-language reading of a change between editions (icon + text, never color alone)."""
     if pd.isna(change):
-        return "No previous edition"
+        return tr("No previous edition")
     if pd.isna(significant):
-        return "Cannot assess: no margin"
+        return tr("Cannot assess: no margin")
     if not significant:
-        return "● No significant change"
-    return "▲ Increase" if change > 0 else "▼ Decrease"
+        return tr("● No significant change")
+    return tr("▲ Increase") if change > 0 else tr("▼ Decrease")
 
 
 def change_sentence(row):
     if pd.isna(row["change"]):
-        return f"{int(row['edition'])} is the first edition with data."
-    text = f"{int(row['previous_edition'])} → {int(row['edition'])}: {row['change']:+.1f} points. "
+        return tr("{edition} is the first edition with data.").format(edition=int(row["edition"]))
+    text = tr("{previous} → {edition}: {change} points.").format(
+        previous=int(row["previous_edition"]), edition=int(row["edition"]), change=f"{row['change']:+.1f}"
+    ) + " "
     if pd.isna(row["significant"]):
-        return text + "A margin of error is not available for both editions, so this change cannot be assessed."
+        return text + tr(
+            "A margin of error is not available for both editions, so this change cannot be assessed."
+        )
+    margin = f"{row['change_margin']:.1f}"
     if row["significant"]:
-        return text + f"Significant: larger than the margin of the change (±{row['change_margin']:.1f})."
-    return text + f"Not significant: smaller than the margin of the change (±{row['change_margin']:.1f})."
+        return text + tr("Significant: larger than the margin of the change (±{margin}).").format(margin=margin)
+    return text + tr("Not significant: smaller than the margin of the change (±{margin}).").format(margin=margin)
 
 
 def evolution_chart(series):
     text_color = TEXT_COLOR.get(st.context.theme.type, TEXT_COLOR["light"])
     x = alt.X(
         "edition:Q",
-        title="Findex edition",
+        title=tr("Findex edition"),
         scale=alt.Scale(domain=[2010, 2025]),
         # No vertical grid: it would hide the grey margin lines drawn at each edition.
         axis=alt.Axis(values=series["edition"].tolist(), format="d", grid=False),
     )
-    y = alt.Y("value:Q", title="% of adults 15+", scale=alt.Scale(domain=[0, 100]))
+    y = alt.Y("value:Q", title=tr("% of adults 15+"), scale=alt.Scale(domain=[0, 100]))
     base = alt.Chart(series).encode(
         x=x,
         tooltip=[
-            alt.Tooltip("edition:Q", title="Findex edition", format="d"),
-            alt.Tooltip("survey_year:Q", title="Surveyed in", format="d"),
-            alt.Tooltip("value:Q", title="% of adults", format=".1f"),
-            alt.Tooltip("margin_text:N", title="Margin of error (95%)"),
+            alt.Tooltip("edition:Q", title=tr("Findex edition"), format="d"),
+            alt.Tooltip("survey_year:Q", title=tr("Surveyed in"), format="d"),
+            alt.Tooltip("value:Q", title=tr("% of adults"), format=".1f"),
+            alt.Tooltip("margin_text:N", title=tr("Margin of error (95%)")),
         ],
     )
     line = base.mark_line(color=SERIES_COLOR, strokeWidth=2).encode(y=y)
@@ -298,8 +342,8 @@ def evolution_chart(series):
 
 
 def evolution():
-    st.subheader("Account ownership over time")
-    st.caption("Did account ownership really change, or is the change smaller than the margin of error?")
+    st.subheader(tr("Account ownership over time"))
+    st.caption(tr("Did account ownership really change, or is the change smaller than the margin of error?"))
 
     countries = query(
         """
@@ -310,12 +354,12 @@ def evolution():
         """
     )
     names = dict(zip(countries["country_iso3"], countries["name"]))
-    country = st.selectbox("Country", list(names), format_func=names.get)
+    country = st.selectbox(tr("Country"), list(names), format_func=names.get, key="evolution_country")
 
     indicator = st.radio(
-        "Group",
+        tr("Group"),
         list(FINDEX_GROUPS),
-        format_func=FINDEX_GROUPS.get,
+        format_func=lambda code: tr(FINDEX_GROUPS[code]),
         horizontal=True,
         key="evolution_group",  # the Overview tab has a radio with the same label and options
     )
@@ -337,12 +381,12 @@ def evolution():
 
     st.altair_chart(evolution_chart(series), width="stretch")
     st.markdown(f"**{names[country]}**: {change_sentence(series.iloc[-1])}")
-    st.caption(
+    st.caption(tr(
         "Lines only connect survey editions; values between editions were not measured. "
         "Grey vertical lines: margin of error (95%), available for the 2021 and 2024 editions only."
-    )
+    ))
 
-    st.markdown("#### All countries: change from the previous edition")
+    st.markdown("#### " + tr("All countries: change from the previous edition"))
     newest = int(query("SELECT max(edition) AS e FROM v_findex_change")["e"].iloc[0])
     table = query(
         """
@@ -360,40 +404,44 @@ def evolution():
         table.drop(columns="significant"),
         hide_index=True,
         column_config={
-            "country": "Country",
-            "previous_edition": st.column_config.NumberColumn("From", format="%d"),
-            "previous_value": st.column_config.NumberColumn("Value", format=one_decimal),
-            "edition": st.column_config.NumberColumn("To", format="%d"),
-            "value": st.column_config.NumberColumn("Value ", format=one_decimal),
-            "change": st.column_config.NumberColumn("Change (points)", format="%+.1f"),
-            "change_margin": st.column_config.NumberColumn("Margin of change (±)", format=one_decimal),
-            "verdict": "Verdict",
+            "country": tr("Country"),
+            "previous_edition": st.column_config.NumberColumn(tr("From"), format="%d"),
+            "previous_value": st.column_config.NumberColumn(tr("Value"), format=one_decimal),
+            "edition": st.column_config.NumberColumn(tr("To"), format="%d"),
+            # Trailing space: two columns cannot share the same label.
+            "value": st.column_config.NumberColumn(tr("Value") + " ", format=one_decimal),
+            "change": st.column_config.NumberColumn(tr("Change (points)"), format="%+.1f"),
+            "change_margin": st.column_config.NumberColumn(tr("Margin of change (±)"), format=one_decimal),
+            "verdict": tr("Verdict"),
         },
     )
     notes = [
-        f"Only countries with data in the {newest} edition are listed.",
-        "A change counts as significant only when it is larger than the margin of the change, "
-        "sqrt(m1² + m2²), because both surveys have their own error.",
+        tr("Only countries with data in the {edition} edition are listed.").format(edition=newest),
+        tr(
+            "A change counts as significant only when it is larger than the margin of the change, "
+            "sqrt(m1² + m2²), because both surveys have their own error."
+        ),
     ]
     if indicator != TOTAL:
-        notes.append(
+        notes.append(tr(
             "The margin of error for this group is not published, so its changes cannot be assessed."
-        )
+        ))
     st.markdown("\n".join(f"- {note}" for note in notes))
 
 
 def gaps_chart(table, group_label):
+    all_adults = tr("All adults")
     # Long format: one row per country and series, so Altair draws a legend.
     points = table.melt(
         id_vars=["name", "edition", "gap"], value_vars=["all_adults", "group_value"],
         var_name="series", value_name="value",
     )
-    points["series"] = points["series"].map({"all_adults": "All adults", "group_value": group_label})
+    points["series"] = points["series"].map({"all_adults": all_adults, "group_value": group_label})
     # labelOverlap=False: otherwise Vega hides every other country name when rows are tight.
     y = alt.Y("name:N", sort=alt.EncodingSortField("gap", order="descending"), title=None,
               axis=alt.Axis(labelLimit=250, labelOverlap=False))
     x_scale = alt.Scale(domain=[0, 100])
-    x_axis = alt.Axis(values=list(range(0, 101, 20)), title="% of adults 15+")
+    x_axis = alt.Axis(values=list(range(0, 101, 20)), title=tr("% of adults 15+"))
     lines = alt.Chart(table).mark_rule(color=MUTED_COLOR, strokeWidth=2).encode(
         y=y, x=alt.X("group_value:Q", scale=x_scale, axis=x_axis), x2="all_adults:Q"
     )
@@ -402,30 +450,30 @@ def gaps_chart(table, group_label):
         x=alt.X("value:Q", scale=x_scale, axis=x_axis),
         color=alt.Color(
             "series:N",
-            scale=alt.Scale(domain=["All adults", group_label], range=[SERIES_COLOR, GROUP_COLOR]),
+            scale=alt.Scale(domain=[all_adults, group_label], range=[SERIES_COLOR, GROUP_COLOR]),
             legend=alt.Legend(title=None, orient="top"),
         ),
         tooltip=[
-            alt.Tooltip("name:N", title="Country"),
-            alt.Tooltip("series:N", title="Group"),
-            alt.Tooltip("value:Q", title="% of adults", format=".1f"),
-            alt.Tooltip("gap:Q", title="Gap (points)", format=".1f"),
-            alt.Tooltip("edition:Q", title="Findex edition", format="d"),
+            alt.Tooltip("name:N", title=tr("Country")),
+            alt.Tooltip("series:N", title=tr("Group")),
+            alt.Tooltip("value:Q", title=tr("% of adults"), format=".1f"),
+            alt.Tooltip("gap:Q", title=tr("Gap (points)"), format=".1f"),
+            alt.Tooltip("edition:Q", title=tr("Findex edition"), format="d"),
         ],
     )
     return (lines + dots).properties(height=28 * len(table))
 
 
 def gaps():
-    st.subheader("Gaps: who is left behind?")
-    st.caption(
+    st.subheader(tr("Gaps: who is left behind?"))
+    st.caption(tr(
         "Points between the share of all adults with an account and the share in a group. "
         "The data has no figures for men or the richest 60%, so the gap is measured "
         "against all adults, not against the other half."
-    )
-    groups = {code: label for code, label in FINDEX_GROUPS.items() if code != TOTAL}
+    ))
+    groups = {code: tr(label) for code, label in FINDEX_GROUPS.items() if code != TOTAL}
     indicator = st.radio(
-        "Group", list(groups), format_func=groups.get, horizontal=True, key="gaps_group"
+        tr("Group"), list(groups), format_func=groups.get, horizontal=True, key="gaps_group"
     )
     table = query(
         """
@@ -446,28 +494,33 @@ def gaps():
     st.altair_chart(gaps_chart(table, groups[indicator]), width="stretch")
 
     current = table[~outdated]
-    st.markdown(
-        f"Median gap of {len(current)} countries with {newest} data, unweighted: "
-        f"**{current['gap'].median():.1f} points**. Sorted from the largest gap to the smallest."
-    )
+    st.markdown(tr(
+        "Median gap of {n} countries with {edition} data, unweighted: **{gap} points**. "
+        "Sorted from the largest gap to the smallest."
+    ).format(n=len(current), edition=newest, gap=f"{current['gap'].median():.1f}"))
     notes = [
-        "The margin of error for this group is not published and is larger than the national "
-        "margin, so small gaps (a few points) may be survey noise.",
-        "A gap below zero means the group is above all adults.",
+        tr(
+            "The margin of error for this group is not published and is larger than the national "
+            "margin, so small gaps (a few points) may be survey noise."
+        ),
+        tr("A gap below zero means the group is above all adults."),
     ]
     for row in table[outdated].itertuples():
-        notes.append(f"**{row.name}**: latest edition is {row.edition}; left out of the median.")
+        notes.append(
+            tr("**{name}**: latest edition is {edition}; left out of the median.")
+            .format(name=row.name, edition=row.edition)
+        )
     st.markdown("\n".join(f"- {note}" for note in notes))
-    with st.expander("Table"):
+    with st.expander(tr("Table")):
         st.dataframe(
             table.sort_values("gap", ascending=False),
             hide_index=True,
             column_config={
-                "name": "Country",
-                "edition": st.column_config.NumberColumn("Edition", format="%d"),
-                "all_adults": st.column_config.NumberColumn("All adults", format="%.1f"),
+                "name": tr("Country"),
+                "edition": st.column_config.NumberColumn(tr("Edition"), format="%d"),
+                "all_adults": st.column_config.NumberColumn(tr("All adults"), format="%.1f"),
                 "group_value": st.column_config.NumberColumn(groups[indicator], format="%.1f"),
-                "gap": st.column_config.NumberColumn("Gap (points)", format="%.1f"),
+                "gap": st.column_config.NumberColumn(tr("Gap (points)"), format="%.1f"),
             },
         )
 
@@ -495,18 +548,18 @@ def relation_chart(pairs, supply_label, log_scale):
     text_color = TEXT_COLOR.get(st.context.theme.type, TEXT_COLOR["light"])
     pairs = pairs.assign(side=label_side(pairs))
     # Log scale: one country with a very high value would otherwise squeeze all others left.
-    x_title = f"{supply_label} (log scale)" if log_scale else supply_label
+    x_title = tr("{indicator} (log scale)").format(indicator=supply_label) if log_scale else supply_label
     x_scale = alt.Scale(type="log") if log_scale else alt.Scale(zero=False)
     base = alt.Chart(pairs).encode(
         x=alt.X("supply:Q", title=x_title, scale=x_scale, axis=alt.Axis(grid=False)),
-        y=alt.Y("account:Q", title="Account ownership, % of adults 15+",
+        y=alt.Y("account:Q", title=tr("Account ownership, % of adults 15+"),
                 scale=alt.Scale(domain=[0, 100])),
         tooltip=[
-            alt.Tooltip("name:N", title="Country"),
-            alt.Tooltip("account:Q", title="% of adults with an account", format=".1f"),
-            alt.Tooltip("survey_year:Q", title="Surveyed in", format="d"),
+            alt.Tooltip("name:N", title=tr("Country")),
+            alt.Tooltip("account:Q", title=tr("% of adults with an account"), format=".1f"),
+            alt.Tooltip("survey_year:Q", title=tr("Surveyed in"), format="d"),
             alt.Tooltip("supply:Q", title=supply_label, format=".1f"),
-            alt.Tooltip("supply_year:Q", title="Data year", format="d"),
+            alt.Tooltip("supply_year:Q", title=tr("Data year"), format="d"),
         ],
     )
     points = base.mark_circle(size=90, opacity=1, color=SERIES_COLOR)
@@ -525,8 +578,13 @@ def relation_view(indicators, key, cause_note):
     "supply" is the compared indicator (named after the Infrastructure view, its first use).
     """
     supply = st.radio(
-        "Indicator", list(indicators), format_func=indicators.get, horizontal=True, key=key
+        tr("Indicator"),
+        list(indicators),
+        format_func=lambda code: tr(indicators[code]),
+        horizontal=True,
+        key=key,
     )
+    supply_label = tr(indicators[supply])
     # ASOF JOIN: for each survey, take the latest value of the indicator from that year or before.
     table = query(
         """
@@ -542,29 +600,31 @@ def relation_view(indicators, key, cause_note):
     paired = table["supply"].notna() & (table["survey_year"] - table["supply_year"] <= MAX_YEARS_APART)
     pairs = table[paired]
 
-    st.altair_chart(
-        relation_chart(pairs, indicators[supply], supply in LOG_SCALE), width="stretch"
-    )
+    st.altair_chart(relation_chart(pairs, supply_label, supply in LOG_SCALE), width="stretch")
     rho = rank_correlation(pairs["supply"], pairs["account"])
-    st.markdown(
-        f"**Rank correlation: {rho:.2f}** across {len(pairs)} countries. "
+    st.markdown(tr(
+        "**Rank correlation: {rho}** across {n} countries. "
         "It goes from -1 to 1: 1 means a higher value always comes with more accounts, "
         "0 means no relation. With fewer than 20 countries, values between about -0.5 and 0.5 "
         "can easily appear by chance."
-    )
+    ).format(rho=f"{rho:.2f}", n=len(pairs)))
     notes = [
         cause_note,
-        f"Each survey is paired with the latest figure from the same year or up to "
-        f"{MAX_YEARS_APART} years before.",
+        tr(
+            "Each survey is paired with the latest figure from the same year or up to "
+            "{years} years before."
+        ).format(years=MAX_YEARS_APART),
     ]
     for row in table[~paired].itertuples():
-        reason = (
-            "no data" if pd.isna(row.supply)
-            else f"latest data is from {int(row.supply_year)}"
-        )
-        notes.append(f"**{row.name}**: left out, {reason}.")
+        if pd.isna(row.supply):
+            notes.append(tr("**{name}**: left out, no data.").format(name=row.name))
+        else:
+            notes.append(
+                tr("**{name}**: left out, latest data is from {year}.")
+                .format(name=row.name, year=int(row.supply_year))
+            )
     if supply in INDICATOR_NOTES:
-        notes.append(INDICATOR_NOTES[supply])
+        notes.append(tr(INDICATOR_NOTES[supply]))
     missing = query(
         """
         SELECT c.name FROM v_data_gaps AS g JOIN countries AS c USING (country_iso3)
@@ -573,33 +633,36 @@ def relation_view(indicators, key, cause_note):
         [TOTAL],
     )["name"]
     if len(missing):
-        notes.append(f"Not shown, without the latest Findex edition: {', '.join(missing)}.")
+        notes.append(
+            tr("Not shown, without the latest Findex edition: {countries}.")
+            .format(countries=", ".join(missing))
+        )
     st.markdown("\n".join(f"- {note}" for note in notes))
-    with st.expander("Table"):
+    with st.expander(tr("Table")):
         st.dataframe(
             pairs.sort_values("supply", ascending=False),
             hide_index=True,
             column_config={
-                "name": "Country",
-                "survey_year": st.column_config.NumberColumn("Surveyed in", format="%d"),
-                "account": st.column_config.NumberColumn("Account, %", format="%.1f"),
-                "supply_year": st.column_config.NumberColumn("Data year", format="%d"),
-                "supply": st.column_config.NumberColumn(indicators[supply], format="%.1f"),
+                "name": tr("Country"),
+                "survey_year": st.column_config.NumberColumn(tr("Surveyed in"), format="%d"),
+                "account": st.column_config.NumberColumn(tr("Account, %"), format="%.1f"),
+                "supply_year": st.column_config.NumberColumn(tr("Data year"), format="%d"),
+                "supply": st.column_config.NumberColumn(supply_label, format="%.1f"),
             },
         )
 
 
 def infrastructure():
-    st.subheader("Infrastructure vs inclusion")
-    st.caption(
+    st.subheader(tr("Infrastructure vs inclusion"))
+    st.caption(tr(
         "Do countries with more ATMs or bank branches have more adults with an account? "
         "ATMs and branches measure supply (where people could go); account ownership measures "
         "use. This view shows correlation, not cause."
-    )
+    ))
     relation_view(
         SUPPLY_INDICATORS,
         key="infrastructure_supply",
-        cause_note=(
+        cause_note=tr(
             "**Correlation is not cause.** Richer countries tend to have both more ATMs and more "
             "accounts, and mobile money can give people an account without any ATM or branch "
             "nearby."
@@ -608,15 +671,15 @@ def infrastructure():
 
 
 def context():
-    st.subheader("Connectivity and context")
-    st.caption(
+    st.subheader(tr("Connectivity and context"))
+    st.caption(tr(
         "How do connectivity and the size of the economy relate to account ownership? "
         "None of these indicators measures financial inclusion itself."
-    )
+    ))
     relation_view(
         CONTEXT_INDICATORS,
         key="context_indicator",
-        cause_note=(
+        cause_note=tr(
             "**Correlation is not cause.** Income, education and city life tend to rise together "
             "with connectivity and with accounts; this view cannot tell them apart."
         ),
@@ -628,22 +691,37 @@ def subtitle():
     region = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")).get("region_name")
     countries = query("SELECT count(*) AS n FROM countries")["n"].iloc[0]
     edition = query("SELECT max(edition) AS e FROM v_findex_change")["e"].iloc[0]
-    parts = [region] if region else []
+    parts = [tr(region)] if region else []  # translated if translations_es.yaml lists it
     parts += [
-        f"{countries} countries",
-        f"latest Global Findex edition: {edition}",
-        f"[How the data is checked]({REPO_URL}#validation)",
+        tr("{n} countries").format(n=countries),
+        tr("latest Global Findex edition: {edition}").format(edition=edition),
+        f"[{tr('How the data is checked')}]({REPO_URL}#validation)",
     ]
     return " · ".join(parts)
 
 
+def attribution():
+    return " ".join([
+        tr("Data (CC BY 4.0):"),
+        ATTRIBUTION_SOURCES,
+        tr("Margins of error from the Global Findex survey methodology, Table A.1."),
+        tr("This project is not affiliated with or endorsed by the World Bank."),
+    ])
+
+
 def main():
-    st.set_page_config(page_title="Financial inclusion monitor", layout="wide")
-    st.title("Financial inclusion monitor")
+    st.set_page_config(page_title=tr("Financial inclusion monitor"), layout="wide")
+    # A segmented control, not a radio: tests reach the first group radio as app.radio[0].
+    with st.container(horizontal=True, horizontal_alignment="right"):
+        st.segmented_control(
+            "Language", list(LANGUAGES), format_func=LANGUAGES.get, default="en", required=True,
+            key="lang", label_visibility="collapsed", on_change=keep_selections,
+        )
+    st.title(tr("Financial inclusion monitor"))
     st.caption(subtitle())
 
     overview_tab, evolution_tab, gaps_tab, infrastructure_tab, context_tab = st.tabs(
-        ["Overview", "Evolution", "Gaps", "Infrastructure", "Context"]
+        [tr("Overview"), tr("Evolution"), tr("Gaps"), tr("Infrastructure"), tr("Context")]
     )
     with overview_tab:
         overview()
@@ -657,7 +735,7 @@ def main():
         context()
 
     st.divider()
-    st.caption(ATTRIBUTION)
+    st.caption(attribution())
 
 
 # streamlit run (and AppTest) execute this file as __main__; tests import it to reach the helpers.
