@@ -3,8 +3,8 @@
 Uses data/monitor.duckdb if it exists (run src/load_indicator.py first);
 otherwise it downloads the latest weekly release from GitHub.
 
-Texts are written in English and wrapped in tr(); their Spanish versions live in
-src/translations_es.yaml (tests/test_translations.py checks that none is missing).
+Texts are written in English and wrapped in tr(); their Spanish versions are in SPANISH,
+at the end of this file (tests/test_translations.py checks that none is missing).
 
 Usage:  streamlit run src/dashboard.py
 """
@@ -25,13 +25,10 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 LOCAL_DB = ROOT / "data" / "monitor.duckdb"
 CONFIG_PATH = ROOT / "config.yaml"
-TRANSLATIONS_PATH = Path(__file__).resolve().parent / "translations_es.yaml"
 REPO_URL = "https://github.com/Pdelacruz123/Financial-Inclusion"
 RELEASE_DB_URL = f"{REPO_URL}/releases/latest/download/monitor.duckdb"
 
-LANGUAGES = {"en": "English", "es": "Español"}
-# English texts are the keys, so English needs no file.
-TRANSLATIONS = {"es": yaml.safe_load(TRANSLATIONS_PATH.read_text(encoding="utf-8"))}
+LANGUAGES = {"en": "English", "es": "Español"}  # Spanish texts: SPANISH, at the end of the file
 
 FINDEX_GROUPS = {
     "FX.OWN.TOTL.ZS": "All adults",
@@ -94,7 +91,9 @@ INDICATOR_NOTES = {
 
 def tr(text):
     """The text in the language chosen in the header; English when it has no translation."""
-    return TRANSLATIONS.get(st.session_state.get("lang", "en"), {}).get(text, text)
+    if st.session_state.get("lang", "en") == "es":
+        return SPANISH.get(text, text)
+    return text  # English texts are the keys
 
 
 # Radios whose options are shown through tr().
@@ -691,7 +690,7 @@ def subtitle():
     region = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")).get("region_name")
     countries = query("SELECT count(*) AS n FROM countries")["n"].iloc[0]
     edition = query("SELECT max(edition) AS e FROM v_findex_change")["e"].iloc[0]
-    parts = [tr(region)] if region else []  # translated if translations_es.yaml lists it
+    parts = [tr(region)] if region else []  # translated if SPANISH lists it
     parts += [
         tr("{n} countries").format(n=countries),
         tr("latest Global Findex edition: {edition}").format(edition=edition),
@@ -736,6 +735,123 @@ def main():
 
     st.divider()
     st.caption(attribution())
+
+
+# Spanish texts. Key: the English text exactly as written in tr("..."); value: its translation.
+# Keep every {placeholder} (tests/test_translations.py checks it). Country and dataset names
+# are not translated: they come from the World Bank. Kept at the end because it is long.
+SPANISH = {
+    # Header and tabs
+    "Financial inclusion monitor": "Monitor de inclusión financiera",
+    "Latin America": "América Latina",  # default region_name in config.yaml
+    "{n} countries": "{n} países",
+    "latest Global Findex edition: {edition}": "última edición de Global Findex: {edition}",
+    "How the data is checked": "Cómo se verifican los datos",
+    "Overview": "Resumen",
+    "Evolution": "Evolución",
+    "Gaps": "Brechas",
+    "Infrastructure": "Infraestructura",
+    "Context": "Contexto",
+    "Data (CC BY 4.0):": "Datos (CC BY 4.0):",
+    "Margins of error from the Global Findex survey methodology, Table A.1.": "Márgenes de error tomados de la metodología de la encuesta Global Findex, tabla A.1.",
+    "This project is not affiliated with or endorsed by the World Bank.": "Este proyecto no está afiliado al Banco Mundial ni cuenta con su respaldo.",
+
+    # Shared labels
+    "All adults": "Todos los adultos",
+    "Women": "Mujeres",
+    "Poorest 40%": "40% más pobre",
+    "Group": "Grupo",
+    "Country": "País",
+    "Table": "Tabla",
+    "Median": "Mediana",
+    "% of adults 15+": "% de adultos de 15+ años",
+    "% of adults": "% de adultos",
+    "Margin of error (95%)": "Margen de error (95%)",
+    "Findex edition": "Edición de Findex",
+    "Surveyed in": "Año de la encuesta",
+    "not available": "no disponible",
+
+    # Overview
+    "Account ownership: latest available data": "Titularidad de cuentas: último dato disponible",
+    "Share of adults (15+) with an account at a financial institution or a mobile-money provider.": "Porcentaje de adultos (15+ años) con una cuenta en una institución financiera o en un proveedor de dinero móvil.",
+    "Median of {n} countries with {edition} data, unweighted: {median}": "Mediana de {n} países con datos de {edition}, sin ponderar: {median}",
+    "Dashed line: {median}. Grey bars: latest data is from an edition older than {edition}.": "Línea punteada: {median}. Barras grises: el último dato es de una edición anterior a {edition}.",
+    "Thin lines: margin of error (95%).": "Líneas finas: margen de error (95%).",
+    "Data notes": "Notas sobre los datos",
+    "**{name}**: no data in Global Findex.": "**{name}**: sin datos en Global Findex.",
+    "**{name}**: latest edition is {edition}; it is shown but left out of the median.": "**{name}**: la última edición es {edition}; se muestra, pero no entra en la mediana.",
+    "**{name}**: {edition} edition, surveyed in {year}.": "**{name}**: edición {edition}, encuestado en {year}.",
+    "Margins of error (95%) are only available for the 2021 and 2024 editions.": "Los márgenes de error (95%) solo están disponibles para las ediciones 2021 y 2024.",
+    "The margin of error for this group is not published. It is larger than the margin for all adults, because fewer people in the survey belong to this group.": "El margen de error de este grupo no se publica. Es mayor que el de todos los adultos, porque menos personas de la encuesta pertenecen a este grupo.",
+    "Findex is a survey run every three years; years in between are not interpolated.": "Findex es una encuesta que se hace cada tres años; los años intermedios no se interpolan.",
+
+    # Evolution
+    "Account ownership over time": "Titularidad de cuentas en el tiempo",
+    "Did account ownership really change, or is the change smaller than the margin of error?": "¿La titularidad de cuentas cambió de verdad, o el cambio es menor que el margen de error?",
+    "No previous edition": "Sin edición anterior",
+    "Cannot assess: no margin": "No evaluable: sin margen",
+    "● No significant change": "● Sin cambio significativo",
+    "▲ Increase": "▲ Aumento",
+    "▼ Decrease": "▼ Disminución",
+    "{edition} is the first edition with data.": "{edition} es la primera edición con datos.",
+    "{previous} → {edition}: {change} points.": "{previous} → {edition}: {change} puntos.",
+    "A margin of error is not available for both editions, so this change cannot be assessed.": "No hay margen de error para ambas ediciones, así que este cambio no se puede evaluar.",
+    "Significant: larger than the margin of the change (±{margin}).": "Significativo: mayor que el margen del cambio (±{margin}).",
+    "Not significant: smaller than the margin of the change (±{margin}).": "No significativo: menor que el margen del cambio (±{margin}).",
+    "Lines only connect survey editions; values between editions were not measured. Grey vertical lines: margin of error (95%), available for the 2021 and 2024 editions only.": "Las líneas solo unen ediciones de la encuesta; los valores entre ediciones no se midieron. Líneas verticales grises: margen de error (95%), disponible solo para las ediciones 2021 y 2024.",
+    "All countries: change from the previous edition": "Todos los países: cambio desde la edición anterior",
+    "From": "Desde",
+    "To": "Hasta",
+    "Value": "Valor",
+    "Change (points)": "Cambio (puntos)",
+    "Margin of change (±)": "Margen del cambio (±)",
+    "Verdict": "Veredicto",
+    "Only countries with data in the {edition} edition are listed.": "Solo se listan los países con datos en la edición {edition}.",
+    "A change counts as significant only when it is larger than the margin of the change, sqrt(m1² + m2²), because both surveys have their own error.": "Un cambio cuenta como significativo solo si es mayor que el margen del cambio, sqrt(m1² + m2²), porque cada encuesta tiene su propio error.",
+    "The margin of error for this group is not published, so its changes cannot be assessed.": "El margen de error de este grupo no se publica, así que sus cambios no se pueden evaluar.",
+
+    # Gaps
+    "Gaps: who is left behind?": "Brechas: ¿quién se queda atrás?",
+    "Points between the share of all adults with an account and the share in a group. The data has no figures for men or the richest 60%, so the gap is measured against all adults, not against the other half.": "Puntos de diferencia entre el porcentaje de todos los adultos con cuenta y el de un grupo. Los datos no traen cifras de hombres ni del 60% más rico, así que la brecha se mide contra todos los adultos, no contra la otra mitad.",
+    "Gap (points)": "Brecha (puntos)",
+    "Edition": "Edición",
+    "Median gap of {n} countries with {edition} data, unweighted: **{gap} points**. Sorted from the largest gap to the smallest.": "Brecha mediana de {n} países con datos de {edition}, sin ponderar: **{gap} puntos**. Ordenado de la brecha más grande a la más pequeña.",
+    "The margin of error for this group is not published and is larger than the national margin, so small gaps (a few points) may be survey noise.": "El margen de error de este grupo no se publica y es mayor que el nacional, así que las brechas pequeñas (pocos puntos) pueden ser ruido de la encuesta.",
+    "A gap below zero means the group is above all adults.": "Una brecha menor que cero significa que el grupo está por encima de todos los adultos.",
+    "**{name}**: latest edition is {edition}; left out of the median.": "**{name}**: la última edición es {edition}; no entra en la mediana.",
+
+    # Infrastructure and Context
+    "Indicator": "Indicador",
+    "ATMs per 100,000 adults": "Cajeros automáticos por cada 100 000 adultos",
+    "Commercial bank branches per 100,000 adults": "Sucursales de bancos comerciales por cada 100 000 adultos",
+    "Internet users, % of population": "Usuarios de internet, % de la población",
+    "Mobile subscriptions per 100 people": "Suscripciones móviles por cada 100 personas",
+    "Domestic credit to private sector, % of GDP": "Crédito interno al sector privado, % del PIB",
+    "GDP per capita, current US$": "PIB per cápita, US$ a precios actuales",
+    "{indicator} (log scale)": "{indicator} (escala logarítmica)",
+    "Account ownership, % of adults 15+": "Titularidad de cuentas, % de adultos de 15+ años",
+    "% of adults with an account": "% de adultos con cuenta",
+    "Data year": "Año del dato",
+    "Account, %": "Cuenta, %",
+    "**Rank correlation: {rho}** across {n} countries. It goes from -1 to 1: 1 means a higher value always comes with more accounts, 0 means no relation. With fewer than 20 countries, values between about -0.5 and 0.5 can easily appear by chance.": "**Correlación de rangos: {rho}** en {n} países. Va de -1 a 1: 1 significa que un valor más alto siempre viene con más cuentas; 0, que no hay relación. Con menos de 20 países, valores entre -0.5 y 0.5 aproximadamente pueden aparecer fácilmente por azar.",
+    "Each survey is paired with the latest figure from the same year or up to {years} years before.": "Cada encuesta se empareja con el dato más reciente del mismo año o de hasta {years} años antes.",
+    "**{name}**: left out, no data.": "**{name}**: excluido, sin datos.",
+    "**{name}**: left out, latest data is from {year}.": "**{name}**: excluido, el último dato es de {year}.",
+    "Not shown, without the latest Findex edition: {countries}.": "No se muestran, por no tener la última edición de Findex: {countries}.",
+    "Infrastructure vs inclusion": "Infraestructura e inclusión",
+    "Do countries with more ATMs or bank branches have more adults with an account? ATMs and branches measure supply (where people could go); account ownership measures use. This view shows correlation, not cause.": "¿Los países con más cajeros o sucursales tienen más adultos con cuenta? Cajeros y sucursales miden la oferta (adónde podría ir la gente); la titularidad de cuentas mide el uso. Esta vista muestra correlación, no causa.",
+    "**Correlation is not cause.** Richer countries tend to have both more ATMs and more accounts, and mobile money can give people an account without any ATM or branch nearby.": "**Correlación no es causa.** Los países más ricos suelen tener a la vez más cajeros y más cuentas, y el dinero móvil puede dar una cuenta sin ningún cajero ni sucursal cerca.",
+    "Connectivity and context": "Conectividad y contexto",
+    "How do connectivity and the size of the economy relate to account ownership? None of these indicators measures financial inclusion itself.": "¿Cómo se relacionan la conectividad y el tamaño de la economía con la titularidad de cuentas? Ninguno de estos indicadores mide la inclusión financiera en sí.",
+    "**Correlation is not cause.** Income, education and city life tend to rise together with connectivity and with accounts; this view cannot tell them apart.": "**Correlación no es causa.** El ingreso, la educación y la vida urbana suelen crecer junto con la conectividad y con las cuentas; esta vista no puede separarlos.",
+
+    # Indicator notes
+    "**Brazil**: the IMF, the original source, revised its ATM figures for 2020-2024 down (2024: 66.4 instead of the 89.9 shown here). The World Bank has not republished them yet.": "**Brazil**: el FMI, la fuente original, corrigió a la baja sus cifras de cajeros de 2020-2024 (2024: 66.4 en vez del 89.9 que se muestra aquí). El Banco Mundial aún no las ha republicado.",
+    "Internet use is a share of the whole population (all ages), while account ownership covers adults 15+, so the two measure different groups of people.": "El uso de internet es un porcentaje de toda la población (todas las edades), mientras que la titularidad de cuentas cubre a adultos de 15+ años, así que miden grupos de personas distintos.",
+    "It counts lines, not people: one person can have several SIM cards, so values above 100 are normal.": "Cuenta líneas, no personas: una persona puede tener varias tarjetas SIM, así que valores mayores que 100 son normales.",
+    "**Financial depth, not inclusion.** It measures how much credit there is relative to the economy, not how many people get it; credit can be concentrated in large firms and wealthy households.": "**Profundidad financiera, no inclusión.** Mide cuánto crédito hay en relación con la economía, no cuántas personas lo reciben; el crédito puede concentrarse en grandes empresas y hogares ricos.",
+    "In current US dollars, so it moves with exchange rates: a change can reflect the currency rather than living standards.": "En dólares corrientes, así que se mueve con el tipo de cambio: un cambio puede reflejar la moneda más que el nivel de vida.",
+}
 
 
 # streamlit run (and AppTest) execute this file as __main__; tests import it to reach the helpers.
